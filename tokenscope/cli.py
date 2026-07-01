@@ -503,7 +503,9 @@ def cmd_logger(client: TokenScope, args):
             if pool_mode:
                 for p in pools:
                     try:
-                        trades, newest = client.pool_new_swaps(p, since_sig=last_sig.get(p))
+                        # cap per-cycle sigs so each poll stays snappy; incremental
+                        # since_sig means we still catch everything across cycles.
+                        trades, newest = client.pool_new_swaps(p, since_sig=last_sig.get(p), max_sigs=300)
                         if newest:
                             last_sig[p] = newest
                         total_new += store.insert_trades(p, trades)
