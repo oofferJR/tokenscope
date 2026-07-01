@@ -340,6 +340,23 @@ class TokenScope:
             "total_trades": len(trades),
         }
 
+    # ---- pool swap logging (chain-direct, incremental) ----
+    def pool_new_swaps(self, pool: str, since_sig: str | None = None,
+                       max_sigs: int = 1000):
+        """Swaps for a liquidity pool newer than since_sig (base mint inferred per
+        tx). Returns (trades, newest_sig) — pass newest_sig back next poll to only
+        pull new ones. This is complete chain data, not a capped 3rd-party feed."""
+        sol_px = self.sol_price_usd()
+        rows = self.sol.get_signatures(pool, until=since_sig, limit=min(max_sigs, 1000))
+        if not rows:
+            return [], since_sig
+        newest = rows[0]["signature"]
+        sigs = [r["signature"] for r in rows if not r.get("err")]
+        txs = self.sol.get_transactions_batch(sigs)
+        trades = [t for t in (parse_swap(tx, None, sol_px, pool=pool) for tx in txs) if t]
+        trades.sort(key=lambda t: t.ts)
+        return trades, newest
+
     # ---- wallet fetchers ----
     def wallet_holdings(self, wallet: str) -> dict:
         h = self.sol.wallet_holdings(wallet)

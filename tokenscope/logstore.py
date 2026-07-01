@@ -42,8 +42,9 @@ class LogStore:
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS trades(
           tx TEXT PRIMARY KEY, token TEXT, ts INTEGER, side TEXT,
-          price REAL, volume_usd REAL, wallet TEXT);
+          price REAL, volume_usd REAL, wallet TEXT, pool TEXT DEFAULT '');
         CREATE INDEX IF NOT EXISTS i_trades_tok_ts ON trades(token, ts);
+        CREATE INDEX IF NOT EXISTS i_trades_pool_ts ON trades(pool, ts);
         CREATE TABLE IF NOT EXISTS prices(
           token TEXT, ts INTEGER, price REAL, liquidity REAL, vol24h REAL,
           PRIMARY KEY(token, ts));
@@ -62,8 +63,9 @@ class LogStore:
             return 0
         before = self.db.total_changes
         self.db.executemany(
-            "INSERT OR IGNORE INTO trades VALUES(?,?,?,?,?,?,?)",
-            [(t.tx_hash, token, t.ts, t.side, t.price_usd, t.volume_usd, t.wallet) for t in trades])
+            "INSERT OR IGNORE INTO trades VALUES(?,?,?,?,?,?,?,?)",
+            [(t.tx_hash, (t.mint or token), t.ts, t.side, t.price_usd, t.volume_usd,
+              t.wallet, t.pool) for t in trades])
         self.db.commit()
         return self.db.total_changes - before
 

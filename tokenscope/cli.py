@@ -445,12 +445,16 @@ def cmd_logger(client: TokenScope, args):
 
     from .logstore import LogStore, StorageGuard
     chain = "solana" if args.chain == "auto" else args.chain
-    if args.auto:
+    pool_mode = bool(args.pools)
+    pools = [p.strip() for p in args.pools.split(",") if p.strip()] if pool_mode else []
+    if pool_mode:
+        toks = []
+    elif args.auto:
         toks = [(p.base_address, chain) for p in client.discover(chain, "trending", args.auto)]
     else:
         toks = [(t.strip(), chain) for t in args.tokens.split(",") if t.strip()]
-    if not toks:
-        console.print("[red]no tokens — pass --tokens M1,M2 or --auto N[/]")
+    if not pool_mode and not toks:
+        console.print("[red]nothing to log — pass --pools P1,P2 | --tokens M1,M2 | --auto N[/]")
         return
     store = LogStore(args.db)
     guard = StorageGuard(store, args.cap_gb, args.min_free_gb)
@@ -472,35 +476,55 @@ def cmd_logger(client: TokenScope, args):
         return
     lock.write_text(str(_os.getpid()))
     resolved = {}
-    for tok, ch in toks:
-        try:
-            r = client.resolve(tok, ch)
-            resolved[tok] = r
-            store.add_token(tok, r.symbol or tok[:6], r.chain, _t.time())
-        except Exception as e:
-            console.print(f"[yellow]skip {tok[:8]}…: {type(e).__name__}[/]")
-    if not resolved:
-        console.print("[red]no tokens resolved[/]")
-        store.close()
-        return
-    console.print(f"[bold]logging {len(resolved)} tokens[/] → {store.path}  "
-                  f"[dim]cap {args.cap_gb}GB · floor {args.min_free_gb}GB free · every {args.interval}s "
-                  f"(ctrl-c to stop)[/]")
+    last_sig: dict = {}
+    if pool_mode:
+        last_sig = {p: None for p in pools}
+        console.print(f"[bold]logging swaps for {len(pools)} pools[/] (chain-direct) → {store.path}  "
+                      f"[dim]cap {args.cap_gb}GB · floor {args.min_free_gb}GB free · every {args.interval}s "
+                      f"(ctrl-c to stop)[/]")
+    else:
+        for tok, ch in toks:
+            try:
+                r = client.resolve(tok, ch)
+                resolved[tok] = r
+                store.add_token(tok, r.symbol or tok[:6], r.chain, _t.time())
+            except Exception as e:
+                console.print(f"[yellow]skip {tok[:8]}…: {type(e).__name__}[/]")
+        if not resolved:
+            console.print("[red]no tokens resolved[/]")
+            store.close()
+            return
+        console.print(f"[bold]logging {len(resolved)} tokens[/] → {store.path}  "
+                      f"[dim]cap {args.cap_gb}GB · floor {args.min_free_gb}GB free · every {args.interval}s "
+                      f"(ctrl-c to stop)[/]")
     t0, b0, cycles, total_new = _t.time(), store.size_bytes(), 0, 0
     try:
         while True:
-            for tok, r in resolved.items():
-                try:
-                    total_new += store.insert_trades(tok, client.recent_trades(r))
-                    res = client.reserves(r)
-                    if res:
-                        store.insert_price(tok, int(_t.time()), res.price_usd,
-                                           res.liquidity_usd, r.pool.vol_24h_usd)
-                except Exception as e:
-                    console.print(f"[dim]· {r.symbol or tok[:6]}: {type(e).__name__}[/]")
-                stop = guard.should_stop()
-                if stop:
-                    raise _StopLogging(stop)
+            if pool_mode:
+                for p in pools:
+                    try:
+                        trades, newest = client.pool_new_swaps(p, since_sig=last_sig.get(p))
+                        if newest:
+                            last_sig[p] = newest
+                        total_new += store.insert_trades(p, trades)
+                    except Exception as e:
+                        console.print(f"[dim]· {p[:6]}…: {type(e).__name__}[/]")
+                    stop = guard.should_stop()
+                    if stop:
+                        raise _StopLogging(stop)
+            else:
+                for tok, r in resolved.items():
+                    try:
+                        total_new += store.insert_trades(tok, client.recent_trades(r))
+                        res = client.reserves(r)
+                        if res:
+                            store.insert_price(tok, int(_t.time()), res.price_usd,
+                                               res.liquidity_usd, r.pool.vol_24h_usd)
+                    except Exception as e:
+                        console.print(f"[dim]· {r.symbol or tok[:6]}: {type(e).__name__}[/]")
+                    stop = guard.should_stop()
+                    if stop:
+                        raise _StopLogging(stop)
             cycles += 1
             if args.retain_days and cycles % 50 == 0:
                 rec = store.enforce_retention(args.retain_days)
@@ -695,6 +719,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("logger")
     sp.add_argument("--tokens", default="", help="comma-separated mints/contracts")
+    sp.add_argument("--pools", default="", help="comma-separated LIQUIDITY POOL addresses — log every swap per pool (chain-direct)")
     sp.add_argument("--auto", type=int, default=0, help="auto-pick top N trending instead")
     sp.add_argument("--chain", default="solana")
     sp.add_argument("--interval", type=int, default=10)

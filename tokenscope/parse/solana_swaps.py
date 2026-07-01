@@ -107,7 +107,7 @@ def _best_other_owner_delta(deltas, mint, fee_payer):
     return best
 
 
-def parse_swap(tx: dict, base_mint: str, sol_price_usd: float,
+def parse_swap(tx: dict, base_mint: str | None, sol_price_usd: float,
                pool: str = "") -> Trade | None:
     if not tx:
         return None
@@ -117,6 +117,17 @@ def parse_swap(tx: dict, base_mint: str, sol_price_usd: float,
 
     fp = _fee_payer(tx)
     deltas = _token_deltas(meta)
+
+    # base_mint=None -> infer it (largest non-quote token moved) so pool logging
+    # works without pre-resolving which token a pool trades.
+    if base_mint is None:
+        by_mint: dict[str, float] = {}
+        for (o, m), d in deltas.items():
+            if m and m not in QUOTE_MINTS:
+                by_mint[m] = by_mint.get(m, 0.0) + abs(d)
+        if not by_mint:
+            return None
+        base_mint = max(by_mint, key=by_mint.get)
 
     # --- base size + direction (trader's own delta drives the side) ---
     trader_base = deltas.get((fp, base_mint), 0.0)
