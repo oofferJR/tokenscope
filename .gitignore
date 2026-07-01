@@ -1,0 +1,17 @@
+# data + secrets — never commit
+data/
+*.parquet
+.env
+.env.local
+
+# python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+
+# os
+.DS_Store
+Thumbs.db
