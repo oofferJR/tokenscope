@@ -44,13 +44,18 @@ class LogStore:
           tx TEXT PRIMARY KEY, token TEXT, ts INTEGER, side TEXT,
           price REAL, volume_usd REAL, wallet TEXT, pool TEXT DEFAULT '');
         CREATE INDEX IF NOT EXISTS i_trades_tok_ts ON trades(token, ts);
-        CREATE INDEX IF NOT EXISTS i_trades_pool_ts ON trades(pool, ts);
         CREATE TABLE IF NOT EXISTS prices(
           token TEXT, ts INTEGER, price REAL, liquidity REAL, vol24h REAL,
           PRIMARY KEY(token, ts));
         CREATE TABLE IF NOT EXISTS tokens(
           token TEXT PRIMARY KEY, symbol TEXT, chain TEXT, added INTEGER);
         """)
+        # migrate older DBs (trades table predates the `pool` column) BEFORE the
+        # pool index — else CREATE INDEX on a missing column raises OperationalError.
+        cols = [r[1] for r in self.db.execute("PRAGMA table_info(trades)").fetchall()]
+        if "pool" not in cols:
+            self.db.execute("ALTER TABLE trades ADD COLUMN pool TEXT DEFAULT ''")
+        self.db.execute("CREATE INDEX IF NOT EXISTS i_trades_pool_ts ON trades(pool, ts)")
         self.db.commit()
 
     def add_token(self, token, symbol, chain, ts):

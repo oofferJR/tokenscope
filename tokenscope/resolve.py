@@ -49,17 +49,32 @@ class TokenScope:
                     raise ValueError(f"could not auto-detect chain for {token!r}; pass --chain")
                 chain = detected
         pools = self.gt.find_pools(chain, token)
-        if not pools:
-            # fall back to DexScreener's best pair to at least get a pool address
-            res = self.ds.reserves(chain, token)
-            if not res:
-                raise ValueError(f"no pools found for {token} on {chain}")
-            pool = Pool(chain=chain, address=res.pool, dex=res.dex,
-                        base_address=token, quote_address="",
-                        base_symbol=res.base_symbol, quote_symbol=res.quote_symbol,
-                        reserve_usd=res.liquidity_usd, base_price_usd=res.price_usd)
-        else:
+        if pools:
             pool = pools[0]
+        else:
+            # DexScreener best pair for a pool address...
+            res = self.ds.reserves(chain, token)
+            if res:
+                pool = Pool(chain=chain, address=res.pool, dex=res.dex,
+                            base_address=token, quote_address="",
+                            base_symbol=res.base_symbol, quote_symbol=res.quote_symbol,
+                            reserve_usd=res.liquidity_usd, base_price_usd=res.price_usd)
+            elif chain == "solana":
+                # ...else Jupiter (has fresh pump tokens before gecko/dexscreener index them)
+                j = self.jup_data.search(token)
+                if not j:
+                    raise ValueError(f"no pools found for {token} on {chain}")
+                fp = j.get("firstPool") or {}
+                pool = Pool(chain=chain, address=fp.get("id", ""), dex=fp.get("dex", ""),
+                            base_address=token, quote_address="",
+                            base_symbol=j.get("symbol", ""), quote_symbol="SOL",
+                            reserve_usd=j.get("liquidity") or 0.0,
+                            base_price_usd=j.get("usdPrice") or 0.0,
+                            created_at=j.get("createdAt") or "")
+                return Resolved(chain=chain, token=token, pool=pool,
+                                symbol=j.get("symbol", ""), name=j.get("name", ""))
+            else:
+                raise ValueError(f"no pools found for {token} on {chain}")
         info = self.gt.token_info(chain, token)
         return Resolved(chain=chain, token=token, pool=pool,
                         symbol=info.get("symbol", pool.base_symbol),
