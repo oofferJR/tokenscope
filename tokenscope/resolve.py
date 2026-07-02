@@ -349,6 +349,40 @@ class TokenScope:
             "total_trades": len(trades),
         }
 
+    # ---- multi-wallet portfolio (aggregate holdings + PnL) ----
+    def portfolio(self, wallets: list[str], pages: int = 1) -> dict:
+        agg: dict = {}
+        tot = {"total_usd": 0.0, "realized": 0.0, "unrealized": 0.0}
+        per_wallet = []
+        for w in wallets[:8]:
+            try:
+                p = self.wallet_pnl(w, pages=pages)
+            except Exception:
+                continue
+            tot["realized"] += p["realized"]
+            tot["unrealized"] += p["unrealized"]
+            tot["total_usd"] += p.get("holdings_total_usd", 0) or 0
+            per_wallet.append({"wallet": w, "total_usd": p.get("holdings_total_usd", 0),
+                               "pnl": p["total_pnl"], "win_rate": p["win_rate"]})
+            for pos in p["positions"]:
+                a = agg.setdefault(pos["mint"], {"mint": pos["mint"], "symbol": pos.get("symbol", ""),
+                                                 "realized": 0.0, "unrealized": 0.0, "value_usd": 0.0, "trades": 0})
+                a["realized"] += pos["realized"]
+                a["unrealized"] += pos["unrealized"]
+                a["value_usd"] += pos["value_usd"]
+                a["trades"] += pos["trades"]
+                if not a["symbol"] and pos.get("symbol"):
+                    a["symbol"] = pos["symbol"]
+        positions = sorted(agg.values(), key=lambda x: -(x["realized"] + x["unrealized"]))
+        for x in positions:
+            x["realized"] = round(x["realized"], 2)
+            x["unrealized"] = round(x["unrealized"], 2)
+            x["value_usd"] = round(x["value_usd"], 2)
+        return {"wallets": per_wallet, "positions": positions,
+                "total_usd": round(tot["total_usd"], 2), "realized": round(tot["realized"], 2),
+                "unrealized": round(tot["unrealized"], 2),
+                "total_pnl": round(tot["realized"] + tot["unrealized"], 2)}
+
     # ---- pool swap logging (chain-direct, incremental) ----
     def pool_new_swaps(self, pool: str, since_sig: str | None = None,
                        max_sigs: int = 1000):

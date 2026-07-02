@@ -199,6 +199,13 @@ def api_wallet_pnl(q):
     return client().wallet_pnl(w, pages=int(q.get("pages", "2")))
 
 
+def api_portfolio(q):
+    ws = [w for w in q.get("wallets", "").split(",") if w.strip()]
+    if not ws:
+        return {"error": "missing ?wallets="}
+    return client().portfolio(ws, pages=int(q.get("pages", "1")))
+
+
 def api_pulse(q):
     return client().pulse()
 
@@ -237,11 +244,12 @@ ROUTES = {
     "/api/pulse": api_pulse,
     "/api/top_traders": api_top_traders,
     "/api/tracked_feed": api_tracked_feed,
+    "/api/portfolio": api_portfolio,
 }
 
 # routes that don't need a ?token= param
 TOKENLESS = {"/api/discover", "/api/storage", "/api/wallet", "/api/wallet_pnl",
-             "/api/pulse", "/api/tracked_feed"}
+             "/api/pulse", "/api/tracked_feed", "/api/portfolio"}
 
 
 class Handler(BaseHTTPRequestHandler):

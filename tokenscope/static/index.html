@@ -325,6 +325,15 @@
 
 <!-- ===================== PULSE VIEW ===================== -->
 <div class="view" id="view-pulse">
+  <div class="panel" style="margin:10px 10px 0;padding:8px 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <span class="sub">filters:</span>
+    <input id="pfLiq" type="number" placeholder="min liq $" style="min-width:auto;width:95px"/>
+    <input id="pfMcap" type="number" placeholder="min mcap $" style="min-width:auto;width:105px"/>
+    <input id="pfHld" type="number" placeholder="min holders" style="min-width:auto;width:105px"/>
+    <input id="pfDev" type="number" placeholder="max dev %" style="min-width:auto;width:95px"/>
+    <label class="sub" style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="pfUnsafe" style="min-width:auto"/> hide unsafe</label>
+    <button class="tf" id="pfClear">clear</button>
+  </div>
   <div class="pulse-cols">
     <div class="panel pulse-col">
       <div class="ph"><span class="t">🌱 New Pairs</span><span class="sub" id="pcNew"></span></div>
@@ -382,7 +391,7 @@
     <div class="ph">
       <span class="t">wallet</span>
       <div style="display:flex;gap:6px;align-items:center">
-        <input id="walletAddr" placeholder="wallet address" style="min-width:340px"/>
+        <input id="walletAddr" placeholder="wallet address — or comma-separated for portfolio" style="min-width:340px"/>
         <button class="btn-load" id="walletLoad">LOAD</button>
         <label class="muted" style="font-size:10px"><input type="checkbox" id="walletPnl" checked style="min-width:auto"/> PnL</label>
       </div>
@@ -757,8 +766,27 @@ async function loadStorage(){
   }
 }
 
+async function loadPortfolio(ws){
+  const sum=$('#walletSummary'), htb=$('#walletHoldT tbody'), ptb=$('#walletPnlT tbody');
+  $('#walletHoldT thead').innerHTML='<tr><th>wallet</th><th>value</th><th>pnl</th><th>win</th></tr>';
+  sum.innerHTML='<div class="placeholder">computing portfolio across '+ws.length+' wallets…</div>';htb.innerHTML='';ptb.innerHTML='';
+  let d; try{ d=await api('portfolio',{wallets:ws.join(',')}); }catch(e){ sum.innerHTML='<div class="err">'+esc(e)+'</div>'; return; }
+  if(d.error){ sum.innerHTML='<div class="err">'+esc(d.error)+'</div>'; return; }
+  const cards=[['wallets',d.wallets.length,''],['total value',fmtUsd(d.total_usd),'cyan'],
+    ['realized',fmtUsd(d.realized),d.realized>=0?'green':'red'],['unrealized',fmtUsd(d.unrealized),d.unrealized>=0?'green':'red'],
+    ['total pnl',fmtUsd(d.total_pnl),d.total_pnl>=0?'green':'red']];
+  sum.innerHTML=cards.map(([k,v,c])=>`<div class="metric"><div class="k">${esc(k)}</div><div class="v ${c} num">${esc(v)}</div></div>`).join('');
+  htb.innerHTML=d.wallets.map(w=>`<tr><td class="mono">${w.wallet.slice(0,6)}…</td><td class="num">${fmtUsd(w.total_usd)}</td><td class="num ${w.pnl>=0?'pos':'neg'}">${fmtUsd(w.pnl)}</td><td class="num dim">${w.win_rate}%</td></tr>`).join('')||'<tr><td colspan="4" class="faint">none</td></tr>';
+  $('#walletHoldMeta').textContent=d.wallets.length+' wallets';
+  ptb.innerHTML=d.positions.slice(0,30).map(p=>`<tr><td>${esc(p.symbol||p.mint.slice(0,6))}</td><td class="num ${p.realized>=0?'pos':'neg'}">${fmtUsd(p.realized)}</td><td class="num">${fmtUsd(p.unrealized)}</td><td class="num dim">${p.trades}</td></tr>`).join('');
+  $('#walletPnlMeta').textContent='merged '+d.positions.length+' tokens';
+}
 async function loadWallet(){
-  const w=$('#walletAddr').value.trim(); if(!w)return;
+  const raw=$('#walletAddr').value.trim(); if(!raw)return;
+  const ws=raw.split(',').map(x=>x.trim()).filter(Boolean);
+  if(ws.length>1) return loadPortfolio(ws);
+  const w=ws[0];
+  $('#walletHoldT thead').innerHTML='<tr><th>token</th><th>amount</th><th>price</th><th>value</th></tr>';
   const sum=$('#walletSummary'), htb=$('#walletHoldT tbody'), ptb=$('#walletPnlT tbody');
   sum.innerHTML='<div class="placeholder">loading holdings…</div>';
   htb.innerHTML='<tr><td colspan="4" class="faint">loading…</td></tr>'; ptb.innerHTML='';
@@ -781,11 +809,38 @@ $('#walletLoad').onclick=loadWallet;
 $('#walletAddr').addEventListener('keydown',e=>{if(e.key==='Enter')loadWallet();});
 
 // ---- Pulse radar ----
+window._pulseData=null;
+window._pf=(()=>{try{return JSON.parse(localStorage.getItem('pf')||'{}')}catch(e){return {}}})();
 async function loadPulse(){
   let d; try{ d=await api('pulse',{}); }catch(e){ return; }
-  if(d.error)return;
-  fillCol('col-new',d.new,'pcNew'); fillCol('col-graduating',d.graduating,'pcGrad'); fillCol('col-migrated',d.migrated,'pcMig');
+  if(d.error)return; window._pulseData=d; renderPulse();
 }
+function pulseFilter(c){
+  const f=window._pf||{};
+  if(f.minLiq&&c.liquidity!=null&&c.liquidity<f.minLiq)return false;
+  if(f.minMcap&&c.mcap!=null&&c.mcap<f.minMcap)return false;
+  if(f.minHld&&c.holders!=null&&c.holders<f.minHld)return false;
+  if(f.maxDev!=null&&c.dev_pct!=null&&c.dev_pct>f.maxDev)return false;
+  if(f.hideUnsafe&&(c.mint_ok===false||c.freeze_ok===false))return false;
+  return true;
+}
+function renderPulse(){
+  const d=window._pulseData; if(!d)return;
+  fillCol('col-new',(d.new||[]).filter(pulseFilter),'pcNew');
+  fillCol('col-graduating',(d.graduating||[]).filter(pulseFilter),'pcGrad');
+  fillCol('col-migrated',(d.migrated||[]).filter(pulseFilter),'pcMig');
+}
+function pfRead(){
+  const num=id=>{const v=parseFloat($(id).value);return isNaN(v)?null:v;};
+  window._pf={minLiq:num('#pfLiq'),minMcap:num('#pfMcap'),minHld:num('#pfHld'),maxDev:num('#pfDev'),hideUnsafe:$('#pfUnsafe').checked};
+  try{localStorage.setItem('pf',JSON.stringify(window._pf))}catch(e){}
+  renderPulse();
+}
+['#pfLiq','#pfMcap','#pfHld','#pfDev'].forEach(id=>$(id)&&$(id).addEventListener('input',pfRead));
+$('#pfUnsafe')&&$('#pfUnsafe').addEventListener('change',pfRead);
+$('#pfClear')&&($('#pfClear').onclick=()=>{['#pfLiq','#pfMcap','#pfHld','#pfDev'].forEach(id=>$(id).value='');$('#pfUnsafe').checked=false;pfRead();});
+// restore saved filters into inputs
+(()=>{const f=window._pf||{};if($('#pfLiq')){if(f.minLiq!=null)$('#pfLiq').value=f.minLiq;if(f.minMcap!=null)$('#pfMcap').value=f.minMcap;if(f.minHld!=null)$('#pfHld').value=f.minHld;if(f.maxDev!=null)$('#pfDev').value=f.maxDev;$('#pfUnsafe').checked=!!f.hideUnsafe;}})();
 function fillCol(id,rows,metaId){
   const el=$('#'+id);
   if(!rows||!rows.length){el.innerHTML='<div class="placeholder">none</div>';$('#'+metaId).textContent='0';return;}
