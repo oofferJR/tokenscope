@@ -487,7 +487,8 @@ async function loadTopTraders(){
   let d; try{ d=await api('top_traders',{token:tok(),chain:window._chain||chain()}); }
   catch(e){ tb.innerHTML='<tr><td colspan="4" class="err">'+esc(e)+'</td></tr>'; return; }
   if(d.error||!d.traders||!d.traders.length){tb.innerHTML=`<tr><td colspan="4" class="faint">${d.error?esc(d.error):'no trader data'}</td></tr>`;return;}
-  tb.innerHTML=d.traders.map(t=>`<tr><td class="mono">${t.wallet.slice(0,6)}…${t.mev?' <span class="pchip b">MEV</span>':''}</td>`+
+  tb.innerHTML=d.traders.map(t=>`<tr><td class="mono">${t.wallet.slice(0,6)}…${t.mev?' <span class="pchip b">MEV</span>':''}`+
+    `${(t.tags||[]).map(g=>' <span class="pchip '+(/insider|bundler|sniper/i.test(g)?'b':'n')+'">'+esc(g)+'</span>').join('')}</td>`+
     `<td class="num pos">${fmtUsd(t.buy_usd)}</td><td class="num neg">${fmtUsd(t.sell_usd)}</td><td class="num dim">${t.trades}</td></tr>`).join('');
 }
 $('#sideBuy').onclick=()=>{side='buy';$('#sideBuy').classList.add('active');$('#sideSell').classList.remove('active');loadDepth();};
@@ -557,6 +558,13 @@ async function loadInfo(){
     if(sec.graduated){secbs.push('<span class="secb good">graduated ✓</span>');}
     else if(sec.migration_pct!=null){const mp=+sec.migration_pct;
       secbs.push(`<span class="secb ${mp>=90?'warn':'neutral'}">migrating ${mp.toFixed(0)}%</span>`);}
+    if(sec.organic_score!=null){const o=+sec.organic_score;
+      secbs.push(`<span class="secb ${o>=60?'good':(o>=30?'warn':'bad')}">organic ${o.toFixed(0)}</span>`);}
+    if(sec.serial_rugger)secbs.push(`<span class="secb bad">⚠ serial rugger (${sec.dev_mints} mints)</span>`);
+    const so=sec.socials||{};
+    if(so.flags&&so.flags.length){so.flags.forEach(f=>secbs.push(`<span class="secb warn">${esc(f)}</span>`));}
+    else if(so.twitter_kind==='profile'&&so.avatar_ok===true){secbs.push('<span class="secb good">twitter ✓</span>');}
+    else if(so.avatar_ok===false){secbs.push('<span class="secb bad">dead twitter</span>');}
   } else if(sec.note){ secbs.push(`<span class="secb">${esc(sec.note)}</span>`); }
   body.innerHTML=`<div class="info-head">${img}<div><div class="nm">${esc(meta.name||meta.symbol||'')}</div>`+
     `<div class="socials">${links.join('')||'<span class="faint" style="font-size:10px">no socials listed</span>'}</div></div></div>`+
@@ -620,6 +628,7 @@ async function loadSnapshot(){
   lastPrice=px;
   const cells=[
     ['price',fmtUsd(s.price),true],
+    ['🔥 hype',(s.hype!=null?s.hype+' · '+(s.hype_band||''):'—'),(+s.hype>=60)],
     ['mcap',fmtUsd(s.mcap||s.fdv)],
     ['liquidity',fmtUsd(s.liquidity)],
     ['24h vol',fmtUsd(s.vol24h)],

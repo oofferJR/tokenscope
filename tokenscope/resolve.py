@@ -232,6 +232,9 @@ class TokenScope:
                 "txns24h": int((s.get("numBuys") or 0) + (s.get("numSells") or 0)),
                 "launchpad": j.get("launchpad"), "src": "jupiter",
             })
+            from .features import hype_score
+            h = hype_score(j)
+            out.update({"hype": h["score"], "hype_band": h["band"], "organic": h["organic"]})
         else:  # fallback: gecko token_info + dexscreener reserves
             info = self.gt.token_info(r.chain, r.token)
             res = self.reserves(r)
@@ -311,6 +314,24 @@ class TokenScope:
                     mp = self._migration_pct(coin.get("real_token_reserves"))
                     if mp is not None:
                         out["migration_pct"], out["graduated"] = mp, False
+            except Exception:
+                pass
+            # organic score + serial-rugger (Jupiter audit) + social authenticity
+            try:
+                j = self.jup_data.search(r.token)
+                if j:
+                    a = j.get("audit") or {}
+                    dm, dmig = a.get("devMints"), a.get("devMigrations")
+                    out["organic_score"] = j.get("organicScore")
+                    out["organic_label"] = j.get("organicScoreLabel")
+                    out["dev_mints"], out["dev_migrations"] = dm, dmig
+                    if dm and dm > 50 and (dmig or 0) / dm < 0.30:
+                        out["serial_rugger"] = True  # token factory, low graduation ratio
+                    from .sources.social_check import check_socials
+                    coin = self.pump.coin(r.token)  # cached
+                    out["socials"] = check_socials(j.get("twitter"), j.get("website"),
+                                                   j.get("telegram"),
+                                                   pump_twitter=(coin or {}).get("twitter"))
             except Exception:
                 pass
             # LP status (honest, per-dex)

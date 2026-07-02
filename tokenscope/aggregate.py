@@ -15,7 +15,7 @@ def top_traders(txs: list, limit: int = 30) -> list[dict]:
     """Rank wallets on a token from Jupiter tx rows (traderAddress/type/usdVolume/
     isMev) — Axiom-style Top Traders. Ranked by total traded volume."""
     from collections import defaultdict
-    agg = defaultdict(lambda: {"buy": 0.0, "sell": 0.0, "n": 0, "mev": False})
+    agg = defaultdict(lambda: {"buy": 0.0, "sell": 0.0, "n": 0, "mev": False, "tags": set()})
     for t in txs or []:
         w = t.get("traderAddress") or t.get("trader") or t.get("wallet")
         if not w:
@@ -29,11 +29,30 @@ def top_traders(txs: list, limit: int = 30) -> list[dict]:
         a["n"] += 1
         if t.get("isMev"):
             a["mev"] = True
+        for tag in (t.get("holderTags") or []):
+            a["tags"].add(tag)
     rows = [{"wallet": w, "buy_usd": round(a["buy"], 2), "sell_usd": round(a["sell"], 2),
-             "net_usd": round(a["sell"] - a["buy"], 2), "trades": a["n"], "mev": a["mev"]}
+             "net_usd": round(a["sell"] - a["buy"], 2), "trades": a["n"], "mev": a["mev"],
+             "tags": sorted(a["tags"])}
             for w, a in agg.items()]
     rows.sort(key=lambda x: -(x["buy_usd"] + x["sell_usd"]))
     return rows[:limit]
+
+
+def tag_flow(txs: list) -> dict:
+    """Buy/sell USD bucketed by Jupiter holderTag (bundler / insider / sniper / …)
+    — Axiom-style coordinated-flow view, free from the txs feed."""
+    from collections import defaultdict
+    flow = defaultdict(lambda: {"buy": 0.0, "sell": 0.0, "n": 0})
+    for t in txs or []:
+        v = float(t.get("usdVolume") or 0)
+        side = "buy" if str(t.get("type", "")).lower() == "buy" else "sell"
+        for tag in (t.get("holderTags") or []):
+            f = flow[tag]
+            f[side] += v
+            f["n"] += 1
+    return {k: {"buy_usd": round(v["buy"], 2), "sell_usd": round(v["sell"], 2), "trades": v["n"]}
+            for k, v in flow.items()}
 
 
 def bucket_start(ts: int, tf_seconds: int) -> int:
