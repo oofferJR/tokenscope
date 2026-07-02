@@ -286,6 +286,7 @@ class TokenScope:
                 "freeze_authority": sec["freeze_authority"],
                 "mint_renounced": sec["mint_authority"] is None,
                 "freeze_renounced": sec["freeze_authority"] is None,
+                "token2022_risk": sec.get("token2022_risk"),
             })
             try:
                 rep = self.sol.holder_report(r.token, top=20)

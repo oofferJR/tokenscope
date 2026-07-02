@@ -12,6 +12,10 @@ __pycache__/
 .pytest_cache/
 .ipynb_checkpoints/
 
+# rust build artifacts
+rust/target/
+target/
+
 # os
 .DS_Store
 Thumbs.db

@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/common", "crates/feed", "crates/exec"]
+
+# tokenscope Rust hot-path (low-latency execution + data feed).
+# HYBRID interop (see rust/README.md):
+#   - crates/feed  -> standalone `ts-feed` daemon; Python consumes JSON-lines over a socket
+#   - crates/exec  -> PyO3 extension `tokenscope_exec`, imported by execution/engine.py when armed
+# Full rewrite is intentionally avoided: ~90% of tokenscope is network-bound Python.
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

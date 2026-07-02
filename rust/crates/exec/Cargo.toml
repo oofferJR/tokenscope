@@ -1,0 +1,14 @@
+[package]
+name = "tokenscope-exec"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "tokenscope_exec"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.22", features = ["extension-module"] }
+
+# Build with maturin:  cd rust/crates/exec && maturin develop --release
+# Real impl adds: solana-sdk, solana-client (sign+send), and a Jito bundle client.

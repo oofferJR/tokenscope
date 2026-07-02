@@ -130,14 +130,32 @@ class SolanaRPC:
         return out
 
     def mint_security(self, mint: str) -> dict:
-        """Mint/freeze authority (None = renounced) + decimals/supply — GMGN safety."""
+        """Mint/freeze authority (None = renounced) + decimals/supply + Token-2022
+        rug-extension scan (PermanentDelegate / TransferHook / high TransferFee /
+        default-frozen / MintCloseAuthority) — a live 2026 honeypot class."""
         res = self._call("getAccountInfo", [mint, {"encoding": "jsonParsed"}])
-        info = (res or {}).get("value", {}).get("data", {}).get("parsed", {}).get("info", {})
+        val = (res or {}).get("value", {}) or {}
+        data = val.get("data", {})
+        info = data.get("parsed", {}).get("info", {}) if isinstance(data, dict) else {}
         dec = int(info.get("decimals") or 0)
         raw = float(info.get("supply") or 0)
+        risk = []
+        FLAG = {"permanentDelegate": "permanent-delegate", "transferHook": "transfer-hook",
+                "mintCloseAuthority": "mint-close-authority"}
+        for ext in info.get("extensions") or []:
+            name = ext.get("extension")
+            if name in FLAG:
+                risk.append(FLAG[name])
+            elif name == "defaultAccountState" and (ext.get("state") or {}).get("accountState") == "frozen":
+                risk.append("default-frozen")
+            elif name == "transferFeeConfig":
+                bps = ((ext.get("state") or {}).get("newerTransferFee") or {}).get("transferFeeBasisPoints")
+                if bps and int(bps) > 500:
+                    risk.append(f"transfer-fee-{bps}bps")
         return {"mint_authority": info.get("mintAuthority"),
                 "freeze_authority": info.get("freezeAuthority"),
-                "decimals": dec, "supply": raw / (10 ** dec) if dec else raw}
+                "decimals": dec, "supply": raw / (10 ** dec) if dec else raw,
+                "program": val.get("owner"), "token2022_risk": risk or None}
 
     def wallet_holdings(self, owner: str) -> dict:
         """All SPL balances (Token + Token-2022 programs, merged) + native SOL.

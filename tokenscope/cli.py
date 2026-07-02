@@ -642,6 +642,53 @@ def cmd_discover(client: TokenScope, args):
     console.print(f"[dim]drill in:  python -m tokenscope snapshot <base address> --chain {chain}[/]")
 
 
+def _coerce(v):
+    for cast in (int, float):
+        try:
+            return cast(v)
+        except ValueError:
+            pass
+    if v.lower() in ("true", "false"):
+        return v.lower() == "true"
+    return v
+
+
+def cmd_plugins(client: TokenScope, args):
+    from . import plugins
+    reg = plugins.all_plugins()
+    for kind in ("tool", "strategy", "signal"):
+        items = reg.get(kind, {})
+        console.print(f"[bold cyan]{kind}[/] ({len(items)})")
+        for n, obj in items.items():
+            console.print(f"  [bold]{n}[/]  [dim]{getattr(obj, 'description', '')}[/]")
+    console.print("[dim]add plugins: drop .py in ~/.tokenscope/plugins/ or pip-install "
+                  "(entry_points group 'tokenscope.plugins')[/]")
+
+
+def cmd_run_strategy(client: TokenScope, args):
+    from .plugins.driver import run_strategy
+    cfg = {}
+    for kv in (args.config or "").split(","):
+        if "=" in kv:
+            k, v = kv.split("=", 1)
+            cfg[k.strip()] = _coerce(v.strip())
+    if args.arm:
+        cfg["arm"] = True
+    try:
+        run_strategy(client, args.strategy_name, config=cfg, interval=args.interval, log=console.print)
+    except KeyboardInterrupt:
+        console.print("\n[dim]stopped[/]")
+    except ValueError as e:
+        console.print(f"[red]{e}[/]")
+
+
+def _tool_runner(tcls):
+    def run(client, args):
+        from .plugins import PluginContext
+        tcls(PluginContext(scope=client)).run_cli(args)
+    return run
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="tokenscope", description="own your token data feed")
     p.add_argument("--rpc", default=None, help="custom Solana RPC endpoint (optional)")
@@ -757,6 +804,24 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--fee-bps", type=float, default=30.0)
     sp.add_argument("--slippage-bps", type=float, default=50.0)
     sp.set_defaults(func=cmd_backtest)
+
+    # ---- plugins / custom tools ----
+    from . import plugins as _plugins
+    _plugins.discover()
+    sp = sub.add_parser("plugins"); sp.set_defaults(func=cmd_plugins)
+    sp = sub.add_parser("run-strategy")
+    sp.add_argument("strategy_name", help="a registered Strategy plugin (e.g. fresh_sniper)")
+    sp.add_argument("--arm", action="store_true", help="arm execution (still needs TOKENSCOPE_ARMED=1 + wallet)")
+    sp.add_argument("--interval", type=int, default=8)
+    sp.add_argument("--config", default="", help="k=v,k=v (e.g. usd=50,max_dev=5,webhook=http://…)")
+    sp.set_defaults(func=cmd_run_strategy)
+    for _tname, _tcls in _plugins.all_plugins().get("tool", {}).items():
+        try:
+            _tsp = sub.add_parser(_tname, help=getattr(_tcls, "description", ""))
+            _tcls(_plugins.PluginContext(scope=None)).add_cli_args(_tsp)
+            _tsp.set_defaults(func=_tool_runner(_tcls))
+        except Exception:
+            pass
     return p
 
 
