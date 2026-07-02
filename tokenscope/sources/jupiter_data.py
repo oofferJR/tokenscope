@@ -41,6 +41,17 @@ class JupiterData:
                 return t
         return items[0]
 
+    def recent(self) -> list[dict]:
+        """Freshly-created tokens (Pulse 'New Pairs'). ~30 rows; mcap/usdPrice
+        often null on seconds-old mints — callers must tolerate None."""
+        try:
+            d = self.http.get_json(f"{LITE}/tokens/v2/recent", ttl=6)
+        except Exception:
+            return []
+        if isinstance(d, list):
+            return d
+        return (d.get("tokens") or []) if isinstance(d, dict) else []
+
     def price(self, mints: list[str]) -> dict:
         """Batch price {mint: {...}}. Up to ~50 mints/call. {} on error."""
         if not mints:

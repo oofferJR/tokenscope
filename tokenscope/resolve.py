@@ -16,6 +16,8 @@ from .sources.jupiter_data import JupiterData
 from .sources.pumpfun import PumpFun
 from .sources.solana_rpc import HolderReport
 
+PUMP_BASELINE_RTR = 793_100_000_000_000  # pump.fun bonding-curve starting real_token_reserves
+
 
 @dataclass
 class Resolved:
@@ -286,6 +288,13 @@ class TokenScope:
                     out["dev_wallet"] = creator
                     bal = self.sol.wallet_token_balance(creator, r.token)
                     out["dev_pct"] = round(bal / supply_h * 100.0, 2) if supply_h else None
+                # migration / bonding-curve progress (Axiom-style)
+                if coin.get("complete"):
+                    out["migration_pct"], out["graduated"] = 100.0, True
+                else:
+                    mp = self._migration_pct(coin.get("real_token_reserves"))
+                    if mp is not None:
+                        out["migration_pct"], out["graduated"] = mp, False
             except Exception:
                 pass
             # LP status (honest, per-dex)
@@ -409,6 +418,83 @@ class TokenScope:
         for p in res["positions"]:
             p["symbol"] = syms.get(p["mint"], "")
         return res
+
+    # ---- Axiom-style Pulse radar (new / final-stretch / migrated) ----
+    def _migration_pct(self, real_token_reserves):
+        if real_token_reserves is None:
+            return None
+        try:
+            rtr = float(real_token_reserves)
+        except (TypeError, ValueError):
+            return None
+        pct = 100.0 * (PUMP_BASELINE_RTR - rtr) / PUMP_BASELINE_RTR
+        return max(0.0, min(100.0, pct))
+
+    def _card_jup(self, t: dict) -> dict:
+        a = t.get("audit") or {}
+        s5 = t.get("stats5m") or {}
+        return {
+            "id": t.get("id"), "symbol": t.get("symbol"), "name": t.get("name"), "icon": t.get("icon"),
+            "mcap": t.get("mcap"), "liquidity": t.get("liquidity"), "holders": t.get("holderCount"),
+            "vol5m": (s5.get("buyVolume") or 0) + (s5.get("sellVolume") or 0),
+            "created": t.get("createdAt") or (t.get("firstPool") or {}).get("createdAt"),
+            "migration_pct": None, "complete": bool(t.get("graduatedPool")),
+            "mint_ok": a.get("mintAuthorityDisabled"), "freeze_ok": a.get("freezeAuthorityDisabled"),
+            "dev_pct": a.get("devBalancePercentage"), "top10": a.get("topHoldersPercentage"),
+        }
+
+    def _card_pump(self, c: dict, pct) -> dict:
+        return {
+            "id": c.get("mint"), "symbol": c.get("symbol"), "name": c.get("name"),
+            "icon": c.get("image_uri"), "mcap": c.get("usd_market_cap"), "liquidity": None,
+            "holders": None, "vol5m": None, "created": c.get("created_timestamp"),
+            "migration_pct": pct, "complete": bool(c.get("complete")),
+            "mint_ok": None, "freeze_ok": None, "dev_pct": None, "top10": None,
+        }
+
+    def pulse(self) -> dict:
+        new = [self._card_jup(t) for t in self.jup_data.recent()
+               if not t.get("graduatedPool") and not t.get("complete")]
+        new.sort(key=lambda c: c.get("created") or "", reverse=True)
+        grad = []
+        for c in self.pump.coins(complete=False, sort="market_cap", order="DESC", limit=100):
+            pct = self._migration_pct(c.get("real_token_reserves"))
+            if pct is None or pct < 50 or pct >= 100:
+                continue
+            grad.append(self._card_pump(c, pct))
+        grad.sort(key=lambda x: -(x["migration_pct"] or 0))
+        mig = [self._card_pump(c, 100.0) for c in
+               self.pump.coins(complete=True, sort="last_trade_timestamp", order="DESC", limit=40)]
+        return {"new": new[:40], "graduating": grad[:40], "migrated": mig[:40]}
+
+    def top_traders(self, mint: str, limit: int = 30) -> list[dict]:
+        from .aggregate import top_traders as _tt
+        return _tt(self.jup_data.trades(mint), limit=limit)
+
+    # ---- tracked wallets live feed (delta-polled via signatures) ----
+    def tracked_feed(self, wallets: list[str], cursors: dict | None = None) -> dict:
+        cursors = cursors or {}
+        sol_px = self.sol_price_usd()
+        events, new_cursors = [], dict(cursors)
+        for w in wallets[:8]:
+            try:
+                sigs = self.sol.get_signatures(w, until=cursors.get(w), limit=20)
+                if sigs:
+                    new_cursors[w] = sigs[0]["signature"]
+                txs = self.sol.get_transactions_batch([s["signature"] for s in sigs if not s.get("err")])
+                for tx in txs:
+                    t = parse_wallet_swap(tx, w, sol_px)
+                    if t:
+                        events.append({"wallet": w, "ts": t.ts, "side": t.side, "mint": t.mint,
+                                       "price": t.price_usd, "vol": t.volume_usd, "tx": t.tx_hash})
+            except Exception:
+                pass
+        events.sort(key=lambda e: -e["ts"])
+        mints = list({e["mint"] for e in events})
+        syms = self.ds.symbols(mints) if mints else {}
+        for e in events:
+            e["symbol"] = syms.get(e["mint"], "")
+        return {"events": events[:50], "cursors": new_cursors}
 
     # ---- discovery ----
     def discover(self, chain: str, kind: str = "new", limit: int = 25) -> list[Pool]:

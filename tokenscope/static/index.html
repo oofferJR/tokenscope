@@ -193,6 +193,28 @@
   .secb.good{color:var(--green);border-color:rgba(74,222,128,.3);background:rgba(74,222,128,.1)}
   .secb.bad{color:var(--red);border-color:rgba(248,113,113,.3);background:rgba(248,113,113,.1)}
   .secb.warn{color:var(--yellow);border-color:rgba(251,191,36,.3);background:rgba(251,191,36,.1)}
+  /* pulse radar */
+  .pulse-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:10px}
+  @media(max-width:980px){.pulse-cols{grid-template-columns:1fr}}
+  .pulse-col{display:flex;flex-direction:column;max-height:calc(100vh - 230px)}
+  .pulse-list{overflow-y:auto;padding:6px}
+  .pcard{display:flex;gap:8px;align-items:center;background:var(--panel-2);border:1px solid var(--border);border-radius:6px;padding:7px 9px;margin-bottom:6px;cursor:pointer}
+  .pcard:hover{border-color:var(--cyan)}
+  .pcard img{width:30px;height:30px;border-radius:6px;object-fit:cover;background:var(--bg-2);flex-shrink:0}
+  .pcard .body{flex:1;min-width:0}
+  .pcard .r1{display:flex;justify-content:space-between;gap:6px;align-items:baseline}
+  .pcard .sym{font-weight:700;color:var(--text);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pcard .age{font-size:9px;color:var(--text-faint);white-space:nowrap}
+  .pcard .r2{display:flex;gap:8px;font-size:9px;color:var(--text-dim);margin-top:2px}
+  .pcard .chips{display:flex;gap:3px;margin-top:3px;flex-wrap:wrap}
+  .pchip{font-size:8px;padding:1px 5px;border-radius:8px;letter-spacing:.3px}
+  .pchip.g{background:rgba(74,222,128,.12);color:var(--green)} .pchip.b{background:rgba(248,113,113,.12);color:var(--red)}
+  .pchip.n{background:#1f2733;color:var(--text-dim)}
+  .pbar{height:4px;border-radius:2px;background:var(--border);margin-top:4px;overflow:hidden}
+  .pbar>i{display:block;height:100%;background:var(--cyan)}
+  .pbar>i.hot{background:var(--yellow)}
+  .tw-chip{font-size:9px;background:var(--panel-2);border:1px solid var(--border-strong);border-radius:12px;padding:2px 8px;color:var(--cyan);cursor:pointer}
+  .tw-chip:hover{border-color:var(--red);color:var(--red)}
   /* discover */
   #dscT tbody tr{cursor:pointer}
   #dscT tbody tr:hover{background:rgba(45,212,191,.07)}
@@ -227,6 +249,7 @@
 
 <div class="tabnav">
   <div class="nt active" data-v="market">Market</div>
+  <div class="nt" data-v="pulse">⚡ Pulse</div>
   <div class="nt" data-v="discover">Discover</div>
   <div class="nt" data-v="wallet">Wallet</div>
   <div class="nt" data-v="storage">Storage / Logger</div>
@@ -261,6 +284,7 @@
         <div class="subtabs">
           <div class="subtab active" data-p="trades">Trades</div>
           <div class="subtab" data-p="holders">Holders</div>
+          <div class="subtab" data-p="traders">Traders</div>
           <div class="subtab" data-p="depth">Depth</div>
         </div>
 
@@ -279,6 +303,10 @@
           <div id="holdersMeta" class="placeholder"></div>
         </div>
 
+        <div class="pane" id="pane-traders">
+          <table id="tradersT"><thead><tr><th>wallet</th><th>bought</th><th>sold</th><th>trades</th></tr></thead><tbody></tbody></table>
+        </div>
+
         <div class="pane" id="pane-depth">
           <div class="depthhead">
             <button class="tf active" data-side="buy" id="sideBuy">Buy</button>
@@ -292,6 +320,36 @@
         </div>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- ===================== PULSE VIEW ===================== -->
+<div class="view" id="view-pulse">
+  <div class="pulse-cols">
+    <div class="panel pulse-col">
+      <div class="ph"><span class="t">🌱 New Pairs</span><span class="sub" id="pcNew"></span></div>
+      <div class="pulse-list" id="col-new"><div class="placeholder">…</div></div>
+    </div>
+    <div class="panel pulse-col">
+      <div class="ph"><span class="t">🔥 Final Stretch</span><span class="sub" id="pcGrad"></span></div>
+      <div class="pulse-list" id="col-graduating"><div class="placeholder">…</div></div>
+    </div>
+    <div class="panel pulse-col">
+      <div class="ph"><span class="t">✅ Migrated</span><span class="sub" id="pcMig"></span></div>
+      <div class="pulse-list" id="col-migrated"><div class="placeholder">…</div></div>
+    </div>
+  </div>
+  <div class="panel" style="margin:0 10px 10px">
+    <div class="ph">
+      <span class="t">👁 Tracked Wallets</span>
+      <div style="display:flex;gap:6px;align-items:center">
+        <input id="twAddr" placeholder="wallet address to track" style="min-width:300px"/>
+        <button class="tf" id="twAdd">+ track</button>
+        <span class="sub" id="twMeta"></span>
+      </div>
+    </div>
+    <div id="twChips" style="padding:6px 10px;display:flex;gap:5px;flex-wrap:wrap"></div>
+    <div class="pane active" style="max-height:280px"><table id="twFeed"><thead><tr><th>time</th><th>wallet</th><th>side</th><th>token</th><th>price</th><th>usd</th></tr></thead><tbody><tr><td colspan="6" class="faint">track a wallet to see its live swaps</td></tr></tbody></table></div>
   </div>
 </div>
 
@@ -388,6 +446,7 @@ document.querySelectorAll('.tabnav .nt').forEach(t=>t.onclick=()=>{
   if(curView==='storage')loadStorage();
   if(curView==='discover')loadDiscover();
   if(curView==='wallet'&&$('#walletAddr').value.trim())loadWallet();
+  if(curView==='pulse'){loadPulse();loadTrackedFeed();}
 });
 
 function ageStr(v){
@@ -412,7 +471,16 @@ document.querySelectorAll('.subtab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('#view-market .pane').forEach(x=>x.classList.remove('active'));
   t.classList.add('active');$('#pane-'+t.dataset.p).classList.add('active');
   if(t.dataset.p==='holders')loadHolders(); if(t.dataset.p==='depth')loadDepth();
+  if(t.dataset.p==='traders')loadTopTraders();
 });
+async function loadTopTraders(){
+  const tb=$('#tradersT tbody'); tb.innerHTML='<tr><td colspan="4" class="faint">loading…</td></tr>';
+  let d; try{ d=await api('top_traders',{token:tok(),chain:window._chain||chain()}); }
+  catch(e){ tb.innerHTML='<tr><td colspan="4" class="err">'+esc(e)+'</td></tr>'; return; }
+  if(d.error||!d.traders||!d.traders.length){tb.innerHTML=`<tr><td colspan="4" class="faint">${d.error?esc(d.error):'no trader data'}</td></tr>`;return;}
+  tb.innerHTML=d.traders.map(t=>`<tr><td class="mono">${t.wallet.slice(0,6)}…${t.mev?' <span class="pchip b">MEV</span>':''}</td>`+
+    `<td class="num pos">${fmtUsd(t.buy_usd)}</td><td class="num neg">${fmtUsd(t.sell_usd)}</td><td class="num dim">${t.trades}</td></tr>`).join('');
+}
 $('#sideBuy').onclick=()=>{side='buy';$('#sideBuy').classList.add('active');$('#sideSell').classList.remove('active');loadDepth();};
 $('#sideSell').onclick=()=>{side='sell';$('#sideSell').classList.add('active');$('#sideBuy').classList.remove('active');loadDepth();};
 
@@ -477,6 +545,9 @@ async function loadInfo(){
       secbs.push(`<span class="secb ${dc}">dev ${dv.toFixed(1)}%</span>`);}
     if(sec.lp){const lc=/locked/.test(sec.lp)?'good':'warn';
       secbs.push(`<span class="secb ${lc}">LP: ${esc(sec.lp)}</span>`);}
+    if(sec.graduated){secbs.push('<span class="secb good">graduated ✓</span>');}
+    else if(sec.migration_pct!=null){const mp=+sec.migration_pct;
+      secbs.push(`<span class="secb ${mp>=90?'warn':'neutral'}">migrating ${mp.toFixed(0)}%</span>`);}
   } else if(sec.note){ secbs.push(`<span class="secb">${esc(sec.note)}</span>`); }
   body.innerHTML=`<div class="info-head">${img}<div><div class="nm">${esc(meta.name||meta.symbol||'')}</div>`+
     `<div class="socials">${links.join('')||'<span class="faint" style="font-size:10px">no socials listed</span>'}</div></div></div>`+
@@ -709,17 +780,84 @@ async function loadWallet(){
 $('#walletLoad').onclick=loadWallet;
 $('#walletAddr').addEventListener('keydown',e=>{if(e.key==='Enter')loadWallet();});
 
+// ---- Pulse radar ----
+async function loadPulse(){
+  let d; try{ d=await api('pulse',{}); }catch(e){ return; }
+  if(d.error)return;
+  fillCol('col-new',d.new,'pcNew'); fillCol('col-graduating',d.graduating,'pcGrad'); fillCol('col-migrated',d.migrated,'pcMig');
+}
+function fillCol(id,rows,metaId){
+  const el=$('#'+id);
+  if(!rows||!rows.length){el.innerHTML='<div class="placeholder">none</div>';$('#'+metaId).textContent='0';return;}
+  $('#'+metaId).textContent=rows.length;
+  el.innerHTML=rows.map(renderPulseCard).join('');
+  el.querySelectorAll('.pcard').forEach(c=>c.onclick=()=>{
+    $('#token').value=c.dataset.mint;$('#chain').value='solana';
+    document.querySelector('.tabnav .nt[data-v="market"]').click();loadAll();});
+}
+function renderPulseCard(c){
+  const icon=c.icon?`<img src="${esc(c.icon)}" onerror="this.style.visibility='hidden'">`:'<img>';
+  const chips=[];
+  if(c.mint_ok===true)chips.push('<span class="pchip g">mint✓</span>');else if(c.mint_ok===false)chips.push('<span class="pchip b">mint✗</span>');
+  if(c.freeze_ok===true)chips.push('<span class="pchip g">frz✓</span>');else if(c.freeze_ok===false)chips.push('<span class="pchip b">frz✗</span>');
+  if(c.dev_pct!=null)chips.push(`<span class="pchip ${c.dev_pct<5?'g':(c.dev_pct<15?'n':'b')}">dev ${(+c.dev_pct).toFixed(0)}%</span>`);
+  let bar='';
+  if(c.migration_pct!=null){const p=+c.migration_pct;bar=`<div class="pbar"><i class="${p>=90?'hot':''}" style="width:${p.toFixed(0)}%"></i></div>`;}
+  const mc=c.mcap!=null?fmtUsd(c.mcap):'—';
+  const h=c.holders!=null?fmtNum(c.holders)+' hld':'';
+  const mp=c.migration_pct!=null?(+c.migration_pct).toFixed(0)+'%':'';
+  return `<div class="pcard" data-mint="${esc(c.id)}">${icon}<div class="body">`+
+    `<div class="r1"><span class="sym">${esc(c.symbol||'?')}</span><span class="age">${ageStr(c.created)}</span></div>`+
+    `<div class="r2"><span>${mc}</span>${h?'<span>'+h+'</span>':''}${mp?'<span>'+mp+'</span>':''}</div>`+
+    `<div class="chips">${chips.join('')}</div>${bar}</div></div>`;
+}
+// ---- Tracked wallets ----
+window._tracked=[]; window._twCursors={};
+function renderTwChips(){
+  $('#twChips').innerHTML=window._tracked.map(w=>`<span class="tw-chip" data-w="${w}">${w.slice(0,4)}…${w.slice(-4)} ✕</span>`).join('');
+  $('#twChips').querySelectorAll('.tw-chip').forEach(c=>c.onclick=()=>{
+    window._tracked=window._tracked.filter(x=>x!==c.dataset.w);delete window._twCursors[c.dataset.w];renderTwChips();});
+  $('#twMeta').textContent=window._tracked.length+' tracked';
+}
+$('#twAdd').onclick=()=>{const w=$('#twAddr').value.trim();
+  if(w&&!window._tracked.includes(w)&&window._tracked.length<8){window._tracked.push(w);$('#twAddr').value='';renderTwChips();loadTrackedFeed();}};
+$('#twAddr').addEventListener('keydown',e=>{if(e.key==='Enter')$('#twAdd').click();});
+async function loadTrackedFeed(){
+  if(!window._tracked.length)return;
+  let d; try{ d=await api('tracked_feed',{wallets:window._tracked.join(','),cursors:JSON.stringify(window._twCursors)}); }catch(e){ return; }
+  if(d.error)return; window._twCursors=d.cursors||window._twCursors;
+  const tb=$('#twFeed tbody');
+  if(d.events&&d.events.length){
+    if(tb.rows.length===1&&tb.rows[0].cells.length===1)tb.innerHTML='';
+    d.events.forEach(e=>{const tr=document.createElement('tr');tr.className='new';
+      tr.innerHTML=`<td class="dim">${tm(e.ts)}</td><td class="mono">${e.wallet.slice(0,4)}…</td>`+
+        `<td class="${e.side}">${e.side.toUpperCase()}</td><td>${esc(e.symbol||e.mint.slice(0,6))}</td>`+
+        `<td class="num">${fmtPx(e.price)}</td><td class="num">${fmtUsd(e.vol)}</td>`;
+      tb.prepend(tr);});
+    while(tb.rows.length>60)tb.deleteRow(-1);
+  }
+}
+
 function restartPoll(){
   clearInterval(pollTimer);
   pollTimer=setInterval(()=>{
     if(!liveOn)return;
     if(curView==='market'){loadTrades(false);loadSnapshot().catch(()=>{});loadSignals();}
     else if(curView==='storage'){loadStorage();}
+    else if(curView==='pulse'){loadPulse();loadTrackedFeed();}
+    else if(curView==='discover'){loadDiscover();}
   },5000);
 }
 
 $('#load').onclick=loadAll;
 $('#token').addEventListener('keydown',e=>{if(e.key==='Enter')loadAll();});
+// hotkeys: 1-5 switch tabs, / focus token search
+document.addEventListener('keydown',e=>{
+  if(/^(INPUT|SELECT|TEXTAREA)$/.test((e.target||{}).tagName||''))return;
+  const map={'1':'market','2':'pulse','3':'discover','4':'wallet','5':'storage'};
+  if(map[e.key]){const b=document.querySelector('.tabnav .nt[data-v="'+map[e.key]+'"]');b&&b.click();}
+  else if(e.key==='/'){e.preventDefault();$('#token').focus();}
+});
 loadAll();
 </script>
 </body>

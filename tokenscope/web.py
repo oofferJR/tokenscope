@@ -199,6 +199,27 @@ def api_wallet_pnl(q):
     return client().wallet_pnl(w, pages=int(q.get("pages", "2")))
 
 
+def api_pulse(q):
+    return client().pulse()
+
+
+def api_top_traders(q):
+    r = _resolve(q["token"], q.get("chain", "auto"))
+    return {"traders": client().top_traders(r.token)}
+
+
+def api_tracked_feed(q):
+    import json as _json
+    wallets = [w for w in q.get("wallets", "").split(",") if w.strip()]
+    if not wallets:
+        return {"events": [], "cursors": {}}
+    try:
+        cursors = _json.loads(q["cursors"]) if q.get("cursors") else {}
+    except Exception:
+        cursors = {}
+    return client().tracked_feed(wallets, cursors)
+
+
 ROUTES = {
     "/api/snapshot": api_snapshot,
     "/api/candles": api_candles,
@@ -213,10 +234,14 @@ ROUTES = {
     "/api/launch": api_launch,
     "/api/wallet": api_wallet,
     "/api/wallet_pnl": api_wallet_pnl,
+    "/api/pulse": api_pulse,
+    "/api/top_traders": api_top_traders,
+    "/api/tracked_feed": api_tracked_feed,
 }
 
 # routes that don't need a ?token= param
-TOKENLESS = {"/api/discover", "/api/storage", "/api/wallet", "/api/wallet_pnl"}
+TOKENLESS = {"/api/discover", "/api/storage", "/api/wallet", "/api/wallet_pnl",
+             "/api/pulse", "/api/tracked_feed"}
 
 
 class Handler(BaseHTTPRequestHandler):

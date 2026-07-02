@@ -11,6 +11,31 @@ from collections import OrderedDict
 from .models import Candle, Trade
 
 
+def top_traders(txs: list, limit: int = 30) -> list[dict]:
+    """Rank wallets on a token from Jupiter tx rows (traderAddress/type/usdVolume/
+    isMev) — Axiom-style Top Traders. Ranked by total traded volume."""
+    from collections import defaultdict
+    agg = defaultdict(lambda: {"buy": 0.0, "sell": 0.0, "n": 0, "mev": False})
+    for t in txs or []:
+        w = t.get("traderAddress") or t.get("trader") or t.get("wallet")
+        if not w:
+            continue
+        a = agg[w]
+        v = float(t.get("usdVolume") or t.get("volume") or 0)
+        if str(t.get("type", "")).lower() == "buy":
+            a["buy"] += v
+        else:
+            a["sell"] += v
+        a["n"] += 1
+        if t.get("isMev"):
+            a["mev"] = True
+    rows = [{"wallet": w, "buy_usd": round(a["buy"], 2), "sell_usd": round(a["sell"], 2),
+             "net_usd": round(a["sell"] - a["buy"], 2), "trades": a["n"], "mev": a["mev"]}
+            for w, a in agg.items()]
+    rows.sort(key=lambda x: -(x["buy_usd"] + x["sell_usd"]))
+    return rows[:limit]
+
+
 def bucket_start(ts: int, tf_seconds: int) -> int:
     return (ts // tf_seconds) * tf_seconds
 
